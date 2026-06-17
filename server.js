@@ -93,18 +93,26 @@ const CATEGORIES = [
       "スキマ時間 副業",
       "副業 確定申告",
       "副業 収入",
+      "ビジネスアイデア",
+      "スモールビジネス 始め方",
+      "個人で稼ぐ 方法",
+      "ひとり起業",
     ],
     feeds: [
       { url: "https://zuuonline.com/feed", name: "ZUU online" },
       { url: "https://www.lifehacker.jp/feed/index.xml", name: "ライフハッカー" },
     ],
-    hatena: ["副業", "在宅ワーク"],
-    // 専門RSS(ZUU/ライフハッカー)から副業に関係する記事だけを拾うための絞り込み
+    hatena: ["副業", "在宅ワーク", "ビジネスアイデア"],
+    // 専門RSS・全文マッチで紛れる無関係記事を除外する絞り込み。
+    // 副業ネタ＋ビジネスアイデア/起業系コラムを残す語を並べる。
     filter: [
       "副業", "在宅", "フリーランス", "稼", "収入", "せどり", "ポイ活",
       "フリマ", "メルカリ", "クラウドソーシング", "内職", "お小遣い",
       "スキル", "ハンドメイド", "ブログ", "アフィリエイト", "ふるさと納税",
       "確定申告", "節税", "働き方", "リモートワーク",
+      // ↓ ビジネスアイデア / 起業コラム系
+      "アイデア", "起業", "スモールビジネス", "マネタイズ", "独立",
+      "個人事業", "ひとり", "副収入", "ビジネスモデル", "商売",
     ],
   },
 ];
@@ -118,24 +126,27 @@ function googleNewsRssUrl(query) {
   return `https://news.google.com/rss/search?q=${q}+when:7d&hl=ja&gl=JP&ceid=JP:ja`;
 }
 
-// "ソース名 - 媒体" のように末尾に媒体名が付くことがあるので取り除く
-function cleanTitle(title, source) {
-  if (!title) return "";
-  if (source && title.endsWith(` - ${source}`)) {
-    return title.slice(0, -(` - ${source}`).length).trim();
+// Googleニュースのタイトルは「見出し - 媒体名」形式。末尾の媒体名を必ず分離する。
+// （媒体名が残ると配信元違いの同一記事で重複判定をすり抜けるため）
+function splitTitleSource(rawTitle, creator) {
+  const t = (rawTitle || "").trim();
+  const idx = t.lastIndexOf(" - ");
+  if (idx > 0) {
+    return { title: t.slice(0, idx).trim(), source: creator || t.slice(idx + 3).trim() };
   }
-  return title.trim();
+  return { title: t, source: creator || "" };
 }
 
 async function fetchQuery(query) {
   try {
     const feed = await parser.parseURL(googleNewsRssUrl(query));
     return (feed.items || []).map((item) => {
-      const source = item.creator || (item.source && item.source._) || "";
+      const creator = item.creator || (item.source && item.source._) || "";
+      const { title, source } = splitTitleSource(item.title, creator);
       return {
-        title: cleanTitle(item.title, source),
+        title,
         link: item.link,
-        source: source || (item.title?.split(" - ").pop() ?? ""),
+        source,
         pubDate: item.pubDate ? new Date(item.pubDate).toISOString() : null,
         query,
       };
