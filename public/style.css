@@ -245,6 +245,23 @@ body {
 .card-source {
   font-weight: 600;
 }
+.rec-tag {
+  background: linear-gradient(135deg, var(--accent), #ff9472);
+  color: #fff;
+  border-radius: 999px;
+  padding: 2px 8px;
+  font-size: 11px;
+  font-weight: 700;
+}
+.rec-hint {
+  background: var(--accent-soft);
+  color: var(--accent);
+  border-radius: 12px;
+  padding: 12px 14px;
+  font-size: 13px;
+  line-height: 1.5;
+  font-weight: 600;
+}
 
 /* サムネイル */
 .card-thumb {

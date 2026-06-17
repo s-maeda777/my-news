@@ -227,27 +227,62 @@ app.get("/api/search", async (req, res) => {
   }
 });
 
+// カテゴリ取得（キャッシュ込み）の共通ヘルパー
+async function getCategoryItems(category, force = false) {
+  const id = category.id;
+  const cached = cache.get(id);
+  if (!force && cached && Date.now() - cached.time < CACHE_TTL) {
+    return { items: cached.items, cached: true };
+  }
+  try {
+    const items = await fetchCategory(category);
+    cache.set(id, { time: Date.now(), items });
+    return { items, cached: false };
+  } catch (err) {
+    if (cached) return { items: cached.items, cached: true };
+    throw err;
+  }
+}
+
 app.get("/api/news", async (req, res) => {
   const id = req.query.category;
   const category = CATEGORIES.find((c) => c.id === id);
   if (!category) {
     return res.status(404).json({ error: "unknown category" });
   }
-
-  const force = req.query.fresh === "1";
-  const cached = cache.get(id);
-  if (!force && cached && Date.now() - cached.time < CACHE_TTL) {
-    return res.json({ category: id, cached: true, items: cached.items });
-  }
-
   try {
-    const items = await fetchCategory(category);
-    cache.set(id, { time: Date.now(), items });
-    res.json({ category: id, cached: false, items });
+    const { items, cached } = await getCategoryItems(category, req.query.fresh === "1");
+    res.json({ category: id, cached, items });
   } catch (err) {
     console.error(err);
-    // 失敗時は古いキャッシュがあれば返す
-    if (cached) return res.json({ category: id, cached: true, items: cached.items });
+    res.status(500).json({ error: "fetch failed" });
+  }
+});
+
+// 全ジャンル横断（おすすめ用のプール）。各記事に category を付与して返す。
+app.get("/api/all", async (req, res) => {
+  try {
+    const lists = await Promise.all(
+      CATEGORIES.map(async (c) => {
+        try {
+          const { items } = await getCategoryItems(c);
+          return items.map((it) => ({ ...it, category: c.id }));
+        } catch {
+          return [];
+        }
+      })
+    );
+    const seen = new Set();
+    const unique = [];
+    for (const it of lists.flat()) {
+      if (seen.has(it.link)) continue;
+      seen.add(it.link);
+      unique.push(it);
+    }
+    unique.sort((a, b) => (Date.parse(b.pubDate) || 0) - (Date.parse(a.pubDate) || 0));
+    res.json({ items: unique });
+  } catch (err) {
+    console.error(err);
     res.status(500).json({ error: "fetch failed" });
   }
 });
