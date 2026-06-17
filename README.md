@@ -26,19 +26,36 @@ npm start
 起動したらブラウザで **http://localhost:3000** を開きます。
 （停止するときはターミナルで Ctrl + C）
 
-## ジャンルやキーワードを変えたいとき
+## 情報源について
+
+各ジャンルは3種類の情報源を組み合わせています（`server.js` の `CATEGORIES`）。
+
+- **queries** … Googleニュース検索のキーワード（多数の媒体を横断）
+- **feeds** … 専門メディアのRSS直リンク
+  （例：スニーカー＝Fullress/Hypebeast、IT＝ITmedia/GIGAZINE/Publickey、
+  ビジネス＝ITmediaビジネス/東洋経済/ダイヤモンド）
+- **hatena** … はてなブックマークのキーワード検索（IT・ビジネス向き）
+
+## ジャンル・情報源を変えたいとき
 
 `server.js` の上のほうにある `CATEGORIES` を編集します。
-`queries` に検索キーワードを足すだけで、拾ってくる記事が増えます。
 
-例：スニーカーに「adidas 抽選」を追加
 ```js
-queries: ["スニーカー 新作", "スニーカー 抽選", "adidas 抽選"],
+{
+  id: "sneaker",
+  label: "スニーカー",
+  emoji: "👟",
+  queries: ["スニーカー 新作", "adidas 抽選"],        // ← キーワードを足す
+  feeds: [{ url: "https://example.com/feed", name: "媒体名" }], // ← RSSを足す
+  hatena: ["スニーカー"],                              // ← はてブ検索を足す
+}
 ```
 
 新しいジャンルを丸ごと足すこともできます（id は半角英数で重複しないように）。
 
 ## 仕組み（ざっくり）
 
-- `server.js` … 各キーワードのRSSを取得・重複除去・新着順に並べてAPIで返す（10分キャッシュ）
-- `public/` … 画面（HTML / CSS / JS）
+- `server.js` … 各情報源（Googleニュース／専門RSS／はてブ）を取得し、
+  リンク・タイトルで重複除去 → 新着順に並べてAPIで返す（10分キャッシュ）
+- サムネは記事URLの `og:image` を取得（Googleニュースは実URLに復元してから）
+- `public/` … 画面（HTML / CSS / JS）。おすすめ・お気に入りは端末内に保存

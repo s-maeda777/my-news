@@ -13,6 +13,13 @@ const UA =
 const parser = new Parser({
   timeout: 10000,
   headers: { "User-Agent": UA },
+  customFields: {
+    item: [
+      ["media:content", "mediaContent", { keepArray: true }],
+      ["media:thumbnail", "mediaThumbnail"],
+      ["content:encoded", "contentEncoded"],
+    ],
+  },
 });
 
 /**
@@ -20,24 +27,42 @@ const parser = new Parser({
  * queries にキーワードを足すだけで取得対象を増やせます。
  * 日本語のGoogleニュース検索RSSを使うのでAPIキーは不要です。
  */
+/*
+ * 各ジャンルは3種類の情報源を組み合わせられます（すべて任意）。
+ *   queries … Googleニュース検索のキーワード（横断的に各媒体を拾う）
+ *   feeds   … 専門メディアのRSS直リンク [{ url, name }]
+ *   hatena  … はてなブックマークのキーワード検索（IT/ビジネス向き）
+ * 追加したい媒体があれば feeds に1行足すだけでOKです。
+ */
 const CATEGORIES = [
   {
     id: "sneaker",
     label: "スニーカー",
     emoji: "👟",
     queries: ["スニーカー 新作", "スニーカー 抽選", "スニーカー 発売 予定", "Nike 抽選", "ナイキ 新作"],
+    feeds: [
+      { url: "https://www.fullress.com/feed", name: "Fullress" },
+      { url: "https://hypebeast.com/jp/feed", name: "Hypebeast" },
+    ],
   },
   {
     id: "it",
     label: "IT・AI",
     emoji: "💻",
     queries: ["生成AI 最新", "AI ツール 新機能", "テクノロジー ニュース", "ChatGPT", "IT ニュース"],
+    feeds: [
+      { url: "https://rss.itmedia.co.jp/rss/2.0/news_bursts.xml", name: "ITmedia" },
+      { url: "https://gigazine.net/news/rss_2.0/", name: "GIGAZINE" },
+      { url: "https://www.publickey1.jp/atom.xml", name: "Publickey" },
+    ],
+    hatena: ["生成AI", "AI ツール"],
   },
   {
     id: "stock",
     label: "株式投資",
     emoji: "📈",
     queries: ["注目株", "株式 投資 コラム", "日本株 見通し", "決算 注目", "新NISA"],
+    hatena: ["株式投資", "新NISA"],
   },
   {
     id: "tcg",
@@ -50,6 +75,12 @@ const CATEGORIES = [
     label: "ビジネス",
     emoji: "💼",
     queries: ["ビジネス アイデア", "仕事術 コラム", "ビジネス 役立つ 知識", "起業 アイデア", "マーケティング 事例"],
+    feeds: [
+      { url: "https://rss.itmedia.co.jp/rss/2.0/business.xml", name: "ITmedia ビジネス" },
+      { url: "https://toyokeizai.net/list/feed/rss", name: "東洋経済" },
+      { url: "https://diamond.jp/list/feed/rss/dol", name: "ダイヤモンド" },
+    ],
+    hatena: ["仕事術", "マーケティング"],
   },
 ];
 
@@ -90,33 +121,86 @@ async function fetchQuery(query) {
   }
 }
 
-async function fetchAndProcess(queries) {
-  const results = await Promise.all(queries.map(fetchQuery));
-  const merged = results.flat();
+// RSSのitemから画像URLを取り出す（無ければ後で og:image で補完）
+function extractImage(item) {
+  const cand =
+    item.mediaThumbnail?.$?.url ||
+    item.mediaContent?.find((m) => m?.$?.url)?.$?.url ||
+    item.enclosure?.url ||
+    (item.contentEncoded || item.content || "").match(/<img[^>]+src=["']([^"']+)["']/i)?.[1] ||
+    null;
+  if (cand && /^https?:\/\//.test(cand) && !/\.(svg)$/i.test(cand)) return cand;
+  return null;
+}
 
-  // 重複除去（リンク基準）
-  const seen = new Set();
-  const unique = [];
-  for (const item of merged) {
-    if (!item.title || !item.link) continue;
-    const key = item.link;
-    if (seen.has(key)) continue;
-    seen.add(key);
-    unique.push(item);
+function hatenaUrl(keyword) {
+  return `https://b.hatena.ne.jp/q/${encodeURIComponent(keyword)}?mode=rss&sort=recent`;
+}
+
+// 専門メディア・はてブなどの直RSS（item.link が実URL）
+async function fetchFeed(url, sourceName) {
+  try {
+    const feed = await parser.parseURL(url);
+    const fallback = sourceName || feed.title || "";
+    return (feed.items || []).map((item) => ({
+      title: (item.title || "").trim(),
+      link: item.link,
+      source: fallback,
+      pubDate: item.isoDate || (item.pubDate ? new Date(item.pubDate).toISOString() : null),
+      image: extractImage(item),
+    }));
+  } catch (err) {
+    console.warn(`[warn] feed失敗: ${url} -> ${err.message}`);
+    return [];
+  }
+}
+
+// タイトルの正規化キー（媒体違いの同一記事をまとめる）
+function titleKey(t) {
+  return (t || "")
+    .toLowerCase()
+    .replace(/[【】\[\]（）()｜|・,.、。\s\-–—:：!！?？"'"'`]/g, "")
+    .slice(0, 40);
+}
+
+function mergeProcess(lists) {
+  const merged = lists.flat().filter((it) => it.title && it.link);
+
+  // 重複除去：リンク優先、次にタイトル。画像付きを優先的に残す。
+  const byLink = new Map();
+  for (const it of merged) {
+    const prev = byLink.get(it.link);
+    if (!prev || (!prev.image && it.image)) byLink.set(it.link, it);
+  }
+  const byTitle = new Map();
+  for (const it of byLink.values()) {
+    const k = titleKey(it.title);
+    if (!k) {
+      byTitle.set(it.link, it);
+      continue;
+    }
+    const prev = byTitle.get(k);
+    if (!prev || (!prev.image && it.image)) byTitle.set(k, it);
   }
 
-  // 新しい順
-  unique.sort((a, b) => {
-    const ta = a.pubDate ? Date.parse(a.pubDate) : 0;
-    const tb = b.pubDate ? Date.parse(b.pubDate) : 0;
-    return tb - ta;
-  });
-
+  const unique = [...byTitle.values()];
+  unique.sort((a, b) => (Date.parse(b.pubDate) || 0) - (Date.parse(a.pubDate) || 0));
   return unique.slice(0, 30);
 }
 
+// 任意キーワード検索（Googleニュースのみ）で使う
+async function fetchAndProcess(queries) {
+  const lists = await Promise.all(queries.map(fetchQuery));
+  return mergeProcess(lists);
+}
+
 async function fetchCategory(category) {
-  return fetchAndProcess(category.queries);
+  const tasks = [];
+  for (const q of category.queries || []) tasks.push(fetchQuery(q));
+  for (const f of category.feeds || []) tasks.push(fetchFeed(f.url, f.name));
+  for (const kw of category.hatena || []) tasks.push(fetchFeed(hatenaUrl(kw), "はてブ"));
+  const lists = await Promise.all(tasks);
+  return mergeProcess(lists);
 }
 
 /* ------------------------------------------------------------------ *
@@ -168,30 +252,32 @@ async function fetchOgImage(url) {
   }
 }
 
-async function resolveThumb(googleLink) {
-  const cached = thumbCache.get(googleLink);
+async function resolveThumb(link) {
+  const cached = thumbCache.get(link);
   if (cached && Date.now() - cached.time < THUMB_TTL) return cached.image;
-  if (thumbInflight.has(googleLink)) return thumbInflight.get(googleLink);
+  if (thumbInflight.has(link)) return thumbInflight.get(link);
 
+  const isGoogle = link.includes("news.google.com/rss/articles/");
   const job = (async () => {
     let image = null;
     try {
-      const real = await decodeGoogleLink(googleLink);
-      if (real) image = await fetchOgImage(real);
+      // Googleニュースは実URLへデコードしてから、それ以外は直接 og:image を取得
+      const target = isGoogle ? await decodeGoogleLink(link) : link;
+      if (target) image = await fetchOgImage(target);
     } catch {
       image = null;
     }
-    thumbCache.set(googleLink, { time: Date.now(), image });
-    thumbInflight.delete(googleLink);
+    thumbCache.set(link, { time: Date.now(), image });
+    thumbInflight.delete(link);
     return image;
   })();
-  thumbInflight.set(googleLink, job);
+  thumbInflight.set(link, job);
   return job;
 }
 
 app.get("/api/thumb", async (req, res) => {
   const u = req.query.u;
-  if (!u || !u.includes("news.google.com")) {
+  if (!u || !/^https?:\/\//.test(u)) {
     return res.status(400).json({ error: "bad url" });
   }
   const image = await resolveThumb(u);
