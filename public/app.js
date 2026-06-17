@@ -310,11 +310,7 @@ async function loadRecommended() {
     });
     items.sort((a, b) => b.__score - a.__score);
 
-    const hint =
-      p.events < 5
-        ? '<div class="rec-hint">記事をタップしたり ☆ を押すほど、ここがあなた好みに育ちます（今は新着順）。</div>'
-        : "";
-    feedEl.innerHTML = hint;
+    feedEl.innerHTML = "";
     const holder = document.createElement("div");
     holder.innerHTML = items.slice(0, 30).map((it) => cardHtml(it, isFav(it.link))).join("");
     while (holder.firstChild) feedEl.appendChild(holder.firstChild);
