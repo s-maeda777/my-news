@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="ja">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>My News — 気になるジャンルの最新情報</title>
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <header class="app-header">
+      <div class="brand">
+        <span class="brand-mark">📰</span>
+        <span class="brand-name">My News</span>
+      </div>
+      <button id="refresh" class="refresh-btn" title="最新を再取得">⟳ 更新</button>
+    </header>
+
+    <form id="search" class="searchbar" autocomplete="off">
+      <input
+        id="search-input"
+        class="search-input"
+        type="search"
+        placeholder="キーワードで検索（例：Air Jordan 抽選）"
+      />
+      <button type="submit" class="search-btn">検索</button>
+    </form>
+
+    <nav id="tabs" class="tabs"></nav>
+
+    <main id="feed" class="feed">
+      <div class="state" id="state">読み込み中…</div>
+    </main>
+
+    <footer class="app-footer">
+      <span>出典: Google ニュース検索（最新7日間）</span>
+    </footer>
+
+    <script src="app.js"></script>
+  </body>
+</html>

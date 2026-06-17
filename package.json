@@ -1,0 +1,16 @@
+{
+  "name": "my-news",
+  "version": "1.0.0",
+  "description": "気になるジャンルの最新ニュースをまとめるWEBアプリ",
+  "type": "module",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "dependencies": {
+    "express": "^4.19.2",
+    "rss-parser": "^3.13.0"
+  }
+}
