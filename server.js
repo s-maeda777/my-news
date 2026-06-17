@@ -82,6 +82,31 @@ const CATEGORIES = [
     ],
     hatena: ["仕事術", "マーケティング"],
   },
+  {
+    id: "sidejob",
+    label: "副業",
+    emoji: "💰",
+    queries: [
+      "副業 おすすめ",
+      "副業 始め方",
+      "在宅 副業",
+      "スキマ時間 副業",
+      "副業 確定申告",
+      "副業 収入",
+    ],
+    feeds: [
+      { url: "https://zuuonline.com/feed", name: "ZUU online" },
+      { url: "https://www.lifehacker.jp/feed/index.xml", name: "ライフハッカー" },
+    ],
+    hatena: ["副業", "在宅ワーク"],
+    // 専門RSS(ZUU/ライフハッカー)から副業に関係する記事だけを拾うための絞り込み
+    filter: [
+      "副業", "在宅", "フリーランス", "稼", "収入", "せどり", "ポイ活",
+      "フリマ", "メルカリ", "クラウドソーシング", "内職", "お小遣い",
+      "スキル", "ハンドメイド", "ブログ", "アフィリエイト", "ふるさと納税",
+      "確定申告", "節税", "働き方", "リモートワーク",
+    ],
+  },
 ];
 
 // 簡易メモリキャッシュ（10分）
@@ -199,7 +224,16 @@ async function fetchCategory(category) {
   for (const q of category.queries || []) tasks.push(fetchQuery(q));
   for (const f of category.feeds || []) tasks.push(fetchFeed(f.url, f.name));
   for (const kw of category.hatena || []) tasks.push(fetchFeed(hatenaUrl(kw), "はてブ"));
-  const lists = await Promise.all(tasks);
+  let lists = await Promise.all(tasks);
+
+  // filter 指定があるジャンルは、タイトルに該当語を含む記事だけに絞る。
+  // （Googleニュースの全文マッチで紛れ込む無関係な記事を除外するため）
+  const filter = category.filter;
+  if (filter) {
+    lists = lists.map((l) =>
+      l.filter((it) => filter.some((k) => (it.title || "").includes(k)))
+    );
+  }
   return mergeProcess(lists);
 }
 
